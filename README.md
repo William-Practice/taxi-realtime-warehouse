@@ -10,6 +10,8 @@
 > 一个**端到端跑通**的实时数仓项目：MySQL 业务库 → Flink CDC → Paimon 湖仓（ODS/DIM/DWM/DWS）→ ADS → WebSocket 实时大屏。
 > 本 README 可直接作为简历项目 / 面试讲解材料。
 > 姊妹仓库（Flink / Kafka 实验代码与踩坑记录）：[flink-kafka-labs](https://github.com/William-Practice/flink-kafka-labs)
+>
+> **关于本项目**：学习实践产出。开发过程中使用了 **AI 辅助编码**；数仓分层（ODS/DIM/DWM/DWS）与星型建模的**架构参照某大数据课程的设计思路**。环境搭建、组件选型、链路排障、参数调优与结果验证由本人完成。
 
 ---
 
