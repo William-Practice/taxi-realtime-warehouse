@@ -522,9 +522,9 @@ WITH (
 
 ```bash
 cd /opt
-wget https://archive.apache.org/dist/phoenix/apache-phoenix-5.1.2-HBase-2.3-bin.tar.gz
-tar xzf apache-phoenix-5.1.2-HBase-2.3-bin.tar.gz
-mv apache-phoenix-5.1.2-HBase-2.3-bin phoenix
+wget https://archive.apache.org/dist/phoenix/phoenix-5.1.2/phoenix-hbase-2.3-5.1.2-bin.tar.gz
+tar xzf phoenix-hbase-2.3-5.1.2-bin.tar.gz
+mv phoenix-hbase-2.3-5.1.2-bin phoenix
 # 拷贝 server jar 到 HBase lib
 cp /opt/phoenix/phoenix-server-hbase-2.3-5.1.2.jar /opt/hbase/lib/
 /opt/hbase/bin/stop-hbase.sh && /opt/hbase/bin/start-hbase.sh

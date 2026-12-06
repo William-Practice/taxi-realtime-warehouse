@@ -36,7 +36,12 @@
   </table>
 
 <script>
-const WS = "ws://192.168.56.101:8765";
+const WS = (() => {
+  const q = new URLSearchParams(location.search).get("ws");
+  if (q) return q;                                  // 例：?ws=ws://10.0.0.5:8765
+  const host = location.hostname || "localhost";    // 默认连当前主机的 8765
+  return `ws://${host}:8765`;
+})();
 function connect(){
   const ws = new WebSocket(WS);
   ws.onopen = () => { document.getElementById("st").className=""; document.getElementById("stxt").textContent="已连接"; };

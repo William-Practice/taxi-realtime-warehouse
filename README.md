@@ -9,7 +9,6 @@
 
 > 一个**端到端跑通**的实时数仓项目：MySQL 业务库 → Flink CDC → Paimon 湖仓（ODS/DIM/DWM/DWS）→ ADS → WebSocket 实时大屏。
 > 本 README 可直接作为简历项目 / 面试讲解材料。
-> 姊妹仓库（Flink / Kafka 实验代码与踩坑记录）：[flink-kafka-labs](https://github.com/William-Practice/flink-kafka-labs)
 >
 > **关于本项目**：学习实践产出。开发过程中使用了 **AI 辅助编码**；数仓分层（ODS/DIM/DWM/DWS）与星型建模的**架构参照某大数据课程的设计思路**。环境搭建、组件选型、链路排障、参数调优与结果验证由本人完成。
 
@@ -138,36 +137,44 @@ taxi-realtime-warehouse/
 - HDFS：`/opt/hadoop`，Paimon warehouse：`hdfs://bigdata-live01-01:9000/warehouse/paimon`
 
 **项目文件**
+
 | 文件 | 说明 |
 |------|------|
-| `/home/wry/dc-stack.sh` | 基础栈一键起停（ZK/Kafka/HDFS/HBase/HiveMetastore/Flink） |
-| `/home/wry/*.sql` | 各阶段 Flink SQL（建表 / CDC / 聚合） |
-| `/home/wry/ads_ws.py` | ADS WebSocket 推送服务（:8765） |
-| `/home/wry/web/ads_dashboard.html` | 实时大屏页 |
+| `scripts/dc-stack.sh` | 基础栈一键起停（ZK/Kafka/HDFS/HBase/HiveMetastore/Flink） |
+| `scripts/ads_ws.py` | ADS WebSocket 推送服务（:8765，MySQL 口令走 `MYSQL_PASSWORD` 环境变量） |
+| `web/ads_dashboard.html` | 实时大屏页（WS 地址可用 `?ws=ws://host:8765` 覆盖） |
+| `sql/00-setup … 06-hive-sync` | 各阶段 Flink SQL（建表 / CDC / 湖仓 / 星型模型 / DWM-DWS / ADS / Hive 落库） |
+
+> 下文命令里的 `/home/wry`、`bigdata-live01-01`、`192.168.56.101` 是我在虚机里跑时的实际路径与地址，
+> 在你自己的环境里请替换成对应值；SQL 与脚本已按仓库内相对路径给出。
 
 ---
 
 ## 七、启动步骤（TL;DR）
 
 ```bash
+cd <本仓库>
+
 # 1) 基础栈
-/home/wry/dc-stack.sh start        # ZK/Kafka/HDFS/Metastore/Flink
+scripts/dc-stack.sh start          # ZK/Kafka/HDFS/Metastore/Flink
 
 # 2) MySQL 侧（业务表 + 维表 + 样例数据 + cdc 账号）
-sudo mysql < /home/wry/b-star.sql  # 星型模型
-sudo mysql < /home/wry/d-ads-ddl.sql
+sudo mysql < sql/00-setup/l47-init.sql
+sudo mysql < sql/03-star-model/b-star.sql
+sudo mysql < sql/05-ads/d-ads-ddl.sql
 
 # 3) 湖仓：ODS(流) + DIM(batch)
-sql-client.sh -f pa-ods.sql        # CDC → Paimon ODS
-sql-client.sh -f b-dim.sql         # 维表 → Paimon DIM
+sql-client.sh -f sql/02-ods-paimon/pa-ods.sql     # CDC → Paimon ODS
+sql-client.sh -f sql/03-star-model/b-dim.sql      # 维表 → Paimon DIM
 
 # 4) 实时：CDC → lookup join → 聚合 → ADS(MySQL)
-sql-client.sh -f d2-stream.sql     # 前台常驻（流式作业）
+sql-client.sh -f sql/05-ads/d2-stream.sql         # 前台常驻（流式作业）
 
 # 5) 大屏
-python3 /home/wry/ads_ws.py &                                   # :8765
-cd /home/wry/web && python3 -m http.server 8080 &               # :8080
-# 浏览器打开 http://192.168.56.101:8080/ads_dashboard.html
+MYSQL_PASSWORD='<你的口令>' python3 scripts/ads_ws.py &        # :8765
+python3 -m http.server 8080 --directory web &                  # :8080
+# 浏览器打开 http://<本机IP>:8080/ads_dashboard.html
+# 若 WS 服务不在同一主机，用参数指定：...?ws=ws://<ws主机>:8765
 ```
 
 ---
