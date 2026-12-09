@@ -1,0 +1,120 @@
+{
+  "started_at": "2026-12-09T14:30:19.517284+00:00",
+  "target_tps": 200,
+  "duration_s": 180,
+  "generator": {
+    "rows": 36000,
+    "duration_s": 180.0,
+    "achieved_tps": 200.0,
+    "target_tps": 200,
+    "taxis": 60,
+    "probe_rows_expected": 360
+  },
+  "rows_inserted": 36000,
+  "probe_rows": 360,
+  "ads_rows": 24,
+  "ingest_latency_ms": {
+    "n": 360,
+    "p50": 199.0,
+    "p95": 362.0,
+    "p99": 376.0,
+    "max": 379.0,
+    "mean": 201.01
+  },
+  "event_lag_ms": {
+    "n": 360,
+    "p50": 199.0,
+    "p95": 362.0,
+    "p99": 376.0,
+    "max": 379.0,
+    "mean": 201.01
+  },
+  "freshness_ms": {
+    "n": 179,
+    "p50": -29422.0,
+    "p95": -2452.0,
+    "p99": -396.0,
+    "max": 652.0,
+    "mean": -29512.77
+  },
+  "emit_latency_ms": {
+    "n": 179,
+    "p50": -29486.0,
+    "p95": -2705.0,
+    "p99": -458.0,
+    "max": 520.0,
+    "mean": -29666.69
+  },
+  "checkpoints": {
+    "ods_taxi_gps_to_paimon": {
+      "jid": "cdb5575c64b2aaf674711bf0a5dfe638",
+      "state": "RUNNING",
+      "checkpoint_id": 23,
+      "duration_ms": 9,
+      "state_size_bytes": 7805,
+      "completed_count": 10
+    },
+    "dim_city_to_paimon": {
+      "jid": "c312837f282bb7e4d7133c5be3e5a925",
+      "state": "RUNNING",
+      "checkpoint_id": 24,
+      "duration_ms": 4,
+      "state_size_bytes": 2892,
+      "completed_count": 10
+    },
+    "ads_city_window_1m": {
+      "jid": "f596f071d718c8ca32546b0e3d4a340e",
+      "state": "RUNNING",
+      "checkpoint_id": 22,
+      "duration_ms": 6,
+      "state_size_bytes": 103692,
+      "completed_count": 10
+    },
+    "ads_latency_probe": {
+      "jid": "ea3364e79a083f48d5b5ca9490be1639",
+      "state": "RUNNING",
+      "checkpoint_id": 22,
+      "duration_ms": 5,
+      "state_size_bytes": 55350,
+      "completed_count": 10
+    }
+  },
+  "paimon_files": {
+    "total_files": 38,
+    "total_mb": 1.36,
+    "tables": {
+      "ods.db/ods_taxi_gps": {
+        "files": 38,
+        "bytes": 1.36,
+        "avg_kb": 36.7
+      }
+    }
+  },
+  "freshness_samples_head": [
+    {
+      "now_sql": "2026-12-09 14:30:20.518000",
+      "max_window_end": "2026-12-09 14:31:00",
+      "freshness_ms": -39482.0
+    },
+    {
+      "now_sql": "2026-12-09 14:30:21.519000",
+      "max_window_end": "2026-12-09 14:31:00",
+      "freshness_ms": -38481.0
+    },
+    {
+      "now_sql": "2026-12-09 14:30:22.520000",
+      "max_window_end": "2026-12-09 14:31:00",
+      "freshness_ms": -37480.0
+    },
+    {
+      "now_sql": "2026-12-09 14:30:23.521000",
+      "max_window_end": "2026-12-09 14:31:00",
+      "freshness_ms": -36479.0
+    },
+    {
+      "now_sql": "2026-12-09 14:30:24.522000",
+      "max_window_end": "2026-12-09 14:31:00",
+      "freshness_ms": -35478.0
+    }
+  ]
+}

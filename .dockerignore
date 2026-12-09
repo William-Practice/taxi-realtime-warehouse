@@ -1,0 +1,12 @@
+# Docker 构建上下文瘦身：只保留镜像需要的 lib/ + udf/ 产物
+.git
+.github
+.venv
+data
+evidence
+docs
+web
+sql
+**/__pycache__
+*.pyc
+*.log

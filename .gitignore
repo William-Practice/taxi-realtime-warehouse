@@ -3,6 +3,15 @@ target/
 *.class
 *.jar
 
+# 本地依赖 / 构建产物（按 scripts/fetch-jars.sh 重建，不入库）
+lib/
+udf/.lib/
+udf/build/
+
+# 本地运行数据
+data/
+*.part
+
 # IDE
 .idea/
 *.iml

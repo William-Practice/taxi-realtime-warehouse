@@ -114,6 +114,23 @@ jobs:
           pyflakes "${files[@]}"
 
   # ---------------------------------------------------------------
+  # 5. UDF 编译 + 单测（只下载 UDF 所需的 4 个 jar）
+  # ---------------------------------------------------------------
+  udf:
+    name: UDF 编译与单测
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+      - name: 下载 UDF 依赖
+        run: bash scripts/fetch-jars.sh --udf-only
+      - name: javac + JUnit
+        run: bash scripts/build-udf.sh
+
+  # ---------------------------------------------------------------
   # 4. 敏感信息扫描
   #    扫「真实可用的凭据」：GitHub token / 各类 API key / AWS / 私钥 / Slack 等。
   #    本仓库不保存任何真实凭据 —— sql/ 与 docs/ 里的 MySQL 账号密码都是占位符

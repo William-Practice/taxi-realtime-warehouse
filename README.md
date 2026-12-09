@@ -1,288 +1,219 @@
-# 出租车 GPS 实时数仓（Paimon 湖仓版）
+# 出租车 GPS 实时数仓（Flink CDC + Paimon 湖仓）
 
 [![CI](https://github.com/William-Practice/taxi-realtime-warehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/William-Practice/taxi-realtime-warehouse/actions/workflows/ci.yml)
 ![Flink](https://img.shields.io/badge/Flink-1.17.2-E6526F?logo=apacheflink&logoColor=white)
 ![Paimon](https://img.shields.io/badge/Paimon-0.8.0-1E88E5)
-![Kafka](https://img.shields.io/badge/Kafka-3.2.0-231F20?logo=apachekafka&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-> 一个**端到端跑通**的实时数仓项目：MySQL 业务库 → Flink CDC → Paimon 湖仓（ODS/DIM/DWM/DWS）→ ADS → WebSocket 实时大屏。
-> 本 README 可直接作为简历项目 / 面试讲解材料。
+> MySQL 业务库 → Flink CDC → Paimon（ODS/DWD/DIM）→ 1 分钟事件时间窗口 → MySQL ADS → WebSocket 大屏。
+> 一条 `docker compose up -d` 可复现，指标有实测脚本和原始 JSON，不靠形容词。
 >
-> **关于本项目**：学习实践产出。开发过程中使用了 **AI 辅助编码**；数仓分层（ODS/DIM/DWM/DWS）与星型建模的**架构参照某大数据课程的设计思路**。环境搭建、组件选型、链路排障、参数调优与结果验证由本人完成。
+> **关于本项目**：学习实践产出。开发过程中使用了 **AI 辅助编码**；分层建模（ODS/DWD/DIM/ADS）与星型模型参照某大数据课程的设计思路；环境搭建、链路排障、窗口改造、指标测量与结果验证由本人完成。
 
 ---
 
-## 一、项目简介
+## 一、做了什么
 
-面向**交通/出租车 GPS**场景（OD 出行分析），构建一套**流批一体的实时数仓**：
+- **CDC 入湖**：Flink CDC 读 MySQL binlog，原始明细写 Paimon ODS（追加表，2 bucket）。
+- **DWD 拉宽**：明细流 `LEFT JOIN` Paimon 城市维表（`FOR SYSTEM_TIME AS OF proc_time`），得到带 `city_name` 的宽表。
+- **窗口指标**：1 分钟**事件时间**滚动窗口 + 5 s watermark，聚合 GPS 点数、车辆数、平均车速、载客次数、车速分档；`table.exec.state.ttl` 兜底，窗口结束即清理状态。
+- **自定义 UDF**：Java `SpeedBandFunction`（含 JUnit 单测），把车速分为 idle/slow/normal/overspeed，异常值不抛异常。
+- **ADS 与大屏**：窗口结果整窗 UPSERT 到 MySQL，Python WebSocket 每 2 s 轮询推送到 HTML 大屏。
+- **可测量**：数据生成器 + 探针作业 + 基准脚本，输出 TPS、ingest 延迟、窗口可见延迟、checkpoint 时长/state、小文件数。结果见 [docs/benchmark.md](docs/benchmark.md)。
 
-- 实时捕获 MySQL 业务变更（Flink CDC 读 binlog）
-- 湖仓分层存储（Apache Paimon：ODS / DIM / DWM / DWS）
-- 维度建模（星型模型：1 事实表 + 6 维表）
-- 流式聚合 + 维度 lookup join
-- ADS 结果实时推送到前端大屏（WebSocket）
-
-**一句话**：`MySQL(binlog) → Flink CDC → Paimon(湖仓) → 实时聚合 → ADS(MySQL) → WS 大屏`
+**一句话**：`MySQL → CDC → Paimon ODS/DWD → 1min 窗口 → MySQL ADS → WS 大屏`，全链路 docker 化。
 
 ---
 
-## 仓库结构
+## 二、仓库结构
 
 ```
 taxi-realtime-warehouse/
-├── README.md
+├── docker-compose.yml              # MySQL + Flink JM/TM + sql-client
+├── Dockerfile.flink                # Flink 1.17.2 + Paimon/CDC/JDBC + 自建 UDF
+├── Makefile                        # jars / udf / up / submit / bench
 ├── docs/
-│   └── implementation-plan.md      # L47~L62 实施计划 + 逐阶段进展 + 踩坑记录
+│   ├── reproduce.md                # 复现手册 + 指标口径 + 已知限制
+│   ├── benchmark.md                # 实测结果（含原始 JSON 指针）
+│   └── implementation-plan.md      # 原虚机实施计划与逐阶段踩坑（历史记录）
+├── infra/
+│   ├── mysql/init/01-schema.sql    # 业务表、维表、ADS、探针表、CDC 权限
+│   └── flink/docker-entrypoint.sh
 ├── sql/
-│   ├── 00-setup/                   # 业务表 + cdc 账号
-│   ├── 01-cdc/                     # Flink CDC 验证
-│   ├── 02-ods-paimon/              # 阶段A: CDC → Paimon ODS
-│   ├── 03-star-model/              # 阶段B: 星型模型 + DIM 加载
-│   ├── 04-dwm-dws/                 # 阶段C: 宽表 + 聚合
-│   ├── 05-ads/                     # 阶段D: ADS + 真实时流式作业
-│   ├── 06-hive-sync/               # Paimon → Hive 同步
-│   └── legacy-hudi/                # 旧 Hudi 版（供对照）
+│   ├── 00-setup/ 01-cdc/           # 早期 CDC 验证（虚机版，保留）
+│   ├── 02-ods-paimon/              # pa-dim.sql / pa-ods.sql
+│   ├── 03-dwd/                     # dwd_enrich.sql（维表 lookup join）
+│   ├── 04-dwm-dws/ 05-ads/         # 窗口作业、延迟探针、旧累计口径对照
+│   ├── 06-hive-sync/ legacy-hudi/  # Hive 同步 / 旧 Hudi 版（不在 compose 内）
+├── udf/                            # Java UDF + JUnit
 ├── scripts/
-│   ├── dc-stack.sh                 # 基础栈一键起停
-│   ├── start-metastore.sh          # Hive Metastore 启动
-│   ├── ads_ws.py                   # ADS WebSocket 推送服务
-│   └── ws_test.py                  # WS 测试客户端
-└── web/
-    └── ads_dashboard.html          # 实时大屏前端
+│   ├── fetch-jars.sh / fetch-flink.sh / build-udf.sh
+│   ├── gen_taxi_gps.py             # 可配置 TPS 的数据生成器
+│   ├── benchmark.py                # 5 类指标采集
+│   ├── run-pipeline.sh             # 提交 5 个流作业
+│   ├── bootstrap-benchmark.sh      # 下载 → 构建 → 起栈 → 提交 → 基准
+│   ├── ads_ws.py / ws_test.py      # 大屏推送与测试
+│   └── dc-stack.sh                 # 原虚机 8 组件起停（历史）
+├── web/ads_dashboard.html
+├── evidence/                       # 基准原始 JSON
+└── lib/                            # 依赖 jar（不入库，脚本重建）
 ```
 
 ---
 
-## 二、技术栈
+## 三、技术栈
 
 | 组件 | 版本 | 作用 |
-|------|------|------|
-| Flink | 1.17.2 | 流式计算引擎（SQL 为主） |
-| Flink CDC | 2.4.2 | MySQL binlog 实时捕获 |
-| **Apache Paimon** | **0.8.0** | 流批一体湖仓（ODS/DIM/DWM/DWS） |
-| MySQL | 8.x | 业务库（源）+ ADS serving |
-| Redis | — | 热维（预留） |
-| Python | 3.10 | WebSocket 推送服务 + 大屏 |
-| HDFS | 3.2.0 | Paimon 底层存储 |
+|---|---|---|
+| Flink | 1.17.2（Java 11） | 流式计算，SQL + 1 个 Java UDF |
+| Flink CDC | 2.4.2 | MySQL binlog 捕获 |
+| Apache Paimon | 0.8.0 | 湖仓：ODS 追加表 + DWD 宽表 + DIM 主键表 |
+| MySQL | 8.0 | 业务库（源）+ ADS serving |
+| Docker Compose | v2 | 一条命令起 MySQL + Flink 集群 |
+| Python | 3.12 | 生成器、指标脚本、WebSocket |
 
-> 注：本方案是对一套**老课程栈**的现代化改造 —— 湖由 Hudi 换为 **Paimon**，OLAP 由 ClickHouse/Phoenix 换为 **Paimon 内嵌查询 + MySQL serving**（原 VM 内存仅 3.8G，装不下 Doris）。
+> 与最初的课程虚机版相比：Hudi → Paimon；ClickHouse/Phoenix → Paimon + MySQL serving；
+> 手工 8 组件 → docker compose；无界累计 → 事件时间窗口；无数字 → 有 benchmark。
+> Kafka 在这条链路里不承担数据通路，compose 中没有；虚机版的 `dc-stack.sh` 仍保留。
 
 ---
 
-## 三、整体架构
+## 四、整体架构
 
 ```
-                 MySQL (binlog, ROW)
-                       │
-              Flink CDC │ (增量 + 快照)
-                       ▼
-   ┌──────────────────────────────────────┐
-   │           Apache Paimon (湖仓)          │
-   │  ODS: ods_taxi_gps_detail / ods_vehicle_od │
-   │  DIM: dim_pub_* ×6                       │
-   │  DWM: dwm_taxi_gps_wide (宽表)            │
-   │  DWS: dws_city_traffic (聚合)             │
-   └──────────────────────────────────────┘
-                       │  流式聚合 + 维表 lookup join
-                       ▼
-        MySQL.ads_city_realtime (ADS, 持续 UPSERT)
-                       │  Python WebSocket (2s 轮询推送)
-                       ▼
-                浏览器实时大屏 (总GPS/车辆/车速/载客)
+MySQL traffic.taxi_gps_detail (binlog ROW)
+   │
+   ├─ Flink CDC ──► Paimon ods.ods_taxi_gps        （原始明细，parquet，2 bucket）
+   │
+   ├─ Flink CDC ──► Paimon dim.dim_pub_city_info   （城市维表，主键表）
+   │
+   └─ Flink CDC + lookup join ──► Paimon dwd.dwd_taxi_gps （明细 + city_name）
+                                        │
+                                        ▼
+                     1 分钟事件时间窗口（watermark 5 s）
+                     UDF speed_band 分档 + COUNT(DISTINCT taxi_key)
+                                        │
+                                        ▼
+                     MySQL traffic.ads_city_realtime（整窗 UPSERT）
+                                        │  Python WS，2 s 轮询
+                                        ▼
+                             web/ads_dashboard.html
 ```
 
-**数据分层**：ODS（原始落湖）→ DIM（维度）→ DWM（宽表拉宽）→ DWS（指标聚合）→ ADS（应用/大屏）。
+为什么 DWD 单独一层：窗口 TVF 要求 append-only 输入。若把 lookup join 放在窗口之上，
+规划器会退化成普通 `GROUP BY`，每个 checkpoint 都 upsert 当前窗口的部分结果（不是窗口关闭才出数）；
+把维表关联收敛到 DWD 后，ADS 是纯窗口聚合，结果只在 watermark 越过 `window_end` 时输出一次。
 
 ---
 
-## 四、数据模型（星型）
+## 五、关键实现
 
-**事实表 `taxi_gps_detail`**（出租车 GPS 明细）：
-
-| 字段 | 说明 |
-|------|------|
-| taxi_key | 出租车代理键 |
-| gps_date_key / gps_time_key | 日期键 / 时间键 |
-| city_key / taxi_company_key / taxi_type_key | 城市 / 公司 / 车型键 |
-| taxi_longitude / taxi_latitude | 经度 / 纬度 |
-| taxi_speed | 车速 |
-| taxi_direction / taxi_status | 方向 / 状态 |
-
-**维度表 ×6**：`dim_pub_date_info`（日期）、`dim_pub_time_info`（时间）、`dim_pub_city_info`（城市）、`dim_pub_taxi_base_info`（车辆基础）、`dim_pub_taxi_type_info`（车型）、`dim_pub_taxi_company_info`（公司）。
-
-**源表（ODS 来源）**：`vehicle_od`（OD 数据）、`vehicle_realtime`（实时位置）、`chase_vehicle`（追逐识别）、`violation_vehicle`（违章）。
+1. **CDC 事实表按 insert-only 消费**：不声明主键，避免 `-U/+U` 变化流进窗口；快照阶段显式给
+   `scan.incremental.snapshot.chunk.key-column=taxi_key`。
+2. **窗口语义**：`TUMBLE(TABLE dwd_taxi_gps, DESCRIPTOR(gps_time_key), INTERVAL '1' MINUTE)`，
+   `WATERMARK ... - INTERVAL '5' SECOND`；`table.exec.state.ttl=2h` 兜底。
+3. **维表 lookup**：DWD 层 `LEFT JOIN paimon.dim.dim_pub_city_info FOR SYSTEM_TIME AS OF o.proc_time`。
+4. **UDF**：`com.wuruiyang.taxi.udf.SpeedBandFunction`（Java 11 编译），null/NaN/超范围都返回标记值，不中断作业。
+5. **延迟探针**：每 100 行标 1 行，写 `ads_latency_probe`（生成时刻、事件时刻、Flink 处理时刻），
+   用 `flink_ts - client_ms` 算 ingest 延迟。
+6. **ADS 与大屏**：JDBC sink 主键 `(city_name, window_start)`；`ads_ws.py` 只取最新窗口，前端按城市渲染。
 
 ---
 
-## 五、关键实现要点
+## 六、快速开始
 
-1. **Flink CDC 捕获 binlog**：`mysql-cdc` 连接器；表无主键时用 `scan.incremental.snapshot.enabled=false`（legacy 快照）；`server-time-zone` 必须与 MySQL 一致（本机 UTC）。
-2. **Paimon 湖仓**：`CREATE CATALOG paimon`（主键表 + `bucket`），ODS 用流式写入、DIM 用 batch 初始化；Paimon 提交靠 checkpoint。
-3. **维度 lookup join**：事实流带 `PROCTIME()`，维表用 `FOR SYSTEM_TIME AS OF o.proc_time` 做实时维表关联（Paimon DIM lookup）。
-4. **流式聚合**：`GROUP BY 城市+日期`，指标 = GPS点数 / 车辆数 / 平均车速 / 载客次数。
-5. **ADS 持续写**：Flink JDBC sink 以 **UPSERT** 方式持续写 MySQL。
-6. **WebSocket 大屏**：Python `websockets` 每 2s 轮询 ADS 并推送；前端 HTML 实时渲染 + 汇总卡片。
-
----
-
-## 六、环境与文件
-
-**虚机**：`bigdata-live01-01`（192.168.56.101，用户 wry）
-
-**关键组件路径**
-- Flink：`/opt/flink-1.17.2`（UI: `http://192.168.56.101:8083`）
-- Flink lib 额外 jar：`paimon-flink-1.17-0.8.0.jar`、`flink-sql-connector-mysql-cdc-2.4.2.jar`、`flink-connector-jdbc-3.1.2-1.17.jar`、`mysql-connector-j-8.0.33.jar`、`flink-shaded-hadoop-2-uber-2.8.3-10.0.jar`
-- HDFS：`/opt/hadoop`，Paimon warehouse：`hdfs://bigdata-live01-01:9000/warehouse/paimon`
-
-**项目文件**
-
-| 文件 | 说明 |
-|------|------|
-| `scripts/dc-stack.sh` | 基础栈一键起停（ZK/Kafka/HDFS/HBase/HiveMetastore/Flink） |
-| `scripts/ads_ws.py` | ADS WebSocket 推送服务（:8765，MySQL 口令走 `MYSQL_PASSWORD` 环境变量） |
-| `web/ads_dashboard.html` | 实时大屏页（WS 地址可用 `?ws=ws://host:8765` 覆盖） |
-| `sql/00-setup … 06-hive-sync` | 各阶段 Flink SQL（建表 / CDC / 湖仓 / 星型模型 / DWM-DWS / ADS / Hive 落库） |
-
-> 下文命令里的 `/home/wry`、`bigdata-live01-01`、`192.168.56.101` 是我在虚机里跑时的实际路径与地址，
-> 在你自己的环境里请替换成对应值；SQL 与脚本已按仓库内相对路径给出。
-
----
-
-## 七、启动步骤（TL;DR）
+前置：Docker 24+、Compose v2、Python 3.10+；空闲端口 3307、8081。
 
 ```bash
-cd <本仓库>
+python3 -m venv .venv && .venv/bin/pip install pymysql
+bash scripts/fetch-jars.sh          # 驱动 + UDF 编译依赖（约 130 MB）
+bash scripts/build-udf.sh           # 编译 UDF，跑 4 个 JUnit 用例
+docker compose up -d --build
+bash scripts/run-pipeline.sh        # 提交 dim / ods / dwd / ads / probe 五个作业
 
-# 1) 基础栈
-scripts/dc-stack.sh start          # ZK/Kafka/HDFS/Metastore/Flink
-
-# 2) MySQL 侧（业务表 + 维表 + 样例数据 + cdc 账号）
-sudo mysql < sql/00-setup/l47-init.sql
-sudo mysql < sql/03-star-model/b-star.sql
-sudo mysql < sql/05-ads/d-ads-ddl.sql
-
-# 3) 湖仓：ODS(流) + DIM(batch)
-sql-client.sh -f sql/02-ods-paimon/pa-ods.sql     # CDC → Paimon ODS
-sql-client.sh -f sql/03-star-model/b-dim.sql      # 维表 → Paimon DIM
-
-# 4) 实时：CDC → lookup join → 聚合 → ADS(MySQL)
-sql-client.sh -f sql/05-ads/d2-stream.sql         # 前台常驻（流式作业）
-
-# 5) 大屏
-MYSQL_PASSWORD='<你的口令>' python3 scripts/ads_ws.py &        # :8765
-python3 -m http.server 8080 --directory web &                  # :8080
-# 浏览器打开 http://<本机IP>:8080/ads_dashboard.html
-# 若 WS 服务不在同一主机，用参数指定：...?ws=ws://<ws主机>:8765
+# 灌数据并测指标
+.venv/bin/python scripts/benchmark.py --tps 200 --duration 180
 ```
 
----
-
-## 八、成果 & 亮点
-
-- ✅ 全链路跑通：CDC → 湖仓 → 数仓分层 → 实时聚合 → 大屏，**数据可读回验证**
-- ✅ **实时**：插入 1 条 GPS 明细，ADS/大屏 ~10s 内自动更新
-- ✅ 星型模型 + 6 维 lookup join
-- ✅ 用 **Paimon** 替代 Hudi、Paimon+MySQL 替代 ClickHouse/Phoenix —— 更贴当前流批一体湖仓趋势
+失败排查顺序：`docker compose ps` → `docker compose logs --tail=100 jobmanager taskmanager` →
+Flink UI <http://127.0.0.1:8081>。完整口径见 [docs/reproduce.md](docs/reproduce.md)。
 
 ---
 
-## 九、踩坑记录（工程经验）
+## 七、实测结果（2026-12-09，本机）
 
-1. **HDFS 副本**：`dfs.replication=2` 且从节点 DataNode 故障 → `Failed to replace a bad datanode ... pipeline` → 湖表 append 失败。改 `dfs.replication=1`。
-2. **Flink slot**：默认 `numberOfTaskSlots=1` 不够，多算子报 `NoResourceAvailableException`，改 4。
-3. **Paimon 建表**：必须走 `CREATE CATALOG`（`'type'='paimon'`），不能只用 `'path'`（否则 `Schema file not found`）。
-4. **Paimon Sink 并行度**：不支持 Flink batch 自适应并行度 → `SET 'execution.batch.adaptive.auto-parallelism.enabled'='false'`。
-5. **`default` 保留字**：跨 catalog 引用要反引号 `` `paimon`.`default`.`tbl` ``。
-6. **CDC 时区**：`server-time-zone` 必须 = MySQL 服务器时区（UTC）。
-7. **checkpoint 间隔**：湖表提交慢，间隔太小（10s）会 checkpoint declined / 作业重启，放大到 30s。
+| 指标 | 数值 |
+|---|---|
+| 写入 TPS | 199.99（36,000 行 / 180 s） |
+| ingest 延迟 p50 / p95 / p99 | 201 / 364 / 378 ms |
+| 窗口关闭 → ADS 可见 p50 / p95 | 19.1 / 19.2 s |
+| ADS 数据新鲜度 p50 / p95 / p99 | 47.4 / 75.5 / 78.5 s |
+| checkpoint 时长（ADS） | 7 ms，state 32.8 KB |
+| Paimon 数据文件 | ODS 38 个 / 1.36 MB；DWD 39 个 / 864 KB |
+
+口径、原始 JSON、怎么读这些数（为什么是 19 s 不是 10 s，小文件为什么是问题）见
+[docs/benchmark.md](docs/benchmark.md)。所有数字都能用第六节的命令重跑。
 
 ---
 
-## 十、Paimon → Hive 同步（可选）
+## 八、已知限制
 
-让 Hive 能直接查询 Paimon 湖表（离线分析 / 血缘常用）。两种方式：
+1. **不是高并发压测**：单机 Docker、单 TM、2 并行度，200 TPS 是演示规模。
+2. **延迟由窗口和 checkpoint 决定**：19 s 的可见延迟 = DWD checkpoint（10 s）+ ADS JDBC flush（10 s）；
+   新鲜度 47–78 s 由 1 分钟窗口决定。把 checkpoint 调小可以降延迟，但小文件会更多。
+3. **小文件**：10 s checkpoint 下 3 分钟产生 77 个数据文件，均值 22–37 KB；生产必须做 compaction。
+4. **CDC 快照重放**：`scan.startup.mode=initial`，不清库重跑会把历史行再放一遍。
+5. **没有 Kafka / HDFS**：本地 compose 用文件系统 warehouse；虚机版 HDFS 路径见 `docs/implementation-plan.md`。
 
-**方式一：`hive_sync` 表属性** —— 见 `sql/06-hive-sync/01-hive-sync-options.sql`。
+---
 
-**方式二：Hive-backed Paimon Catalog（推荐，表直接注册进 Hive metastore）**
+## 九、踩坑记录（这次改造新增）
+
+1. **Paimon 需要 Hadoop 类**：Flink 发行包不带 Hadoop，`CREATE CATALOG paimon` 报
+   `ClassNotFoundException: org.apache.hadoop.conf.Configuration`；补 `flink-shaded-hadoop-2-uber` 解决。
+2. **窗口 TVF 只吃 append-only**：CDC 表声明主键会产出 `-U/+U`，窗口聚合直接拒绝；
+   事实流按 insert-only 消费（不声明主键 + 显式 chunk key）。
+3. **lookup join 放在窗口前面会让窗口退化成普通 GROUP BY**：表现为每个 checkpoint 都能看到当前窗口的部分结果；
+   改为「DWD 关联 → ADS 纯窗口」。
+4. **slot 不够会静默排队**：4 个 slot 时第 5 个作业报 `NoResourceAvailableException`，
+   探针表一直为空；扩到 8 slots 才正常。
+5. **容器里的 localhost 不是宿主**：SQL Client 需要 `rest.address=jobmanager`，否则提交作业连自己的 127.0.0.1:8081。
+6. **Flink REST 要绑 0.0.0.0**：只绑容器 127.0.0.1 时，端口映射到宿主是 502。
+7. **本机代理会劫持 127.0.0.1**：脚本里导出 `no_proxy`，否则 `curl localhost:8081` 得到代理的 502。
+
+（虚机时代的 HDFS 副本、checkpoint declined、时区等旧坑见 `docs/implementation-plan.md`。）
+
+---
+
+## 十、Paimon → Hive 同步（可选，未纳入 compose）
+
+方式一：建表时加 `hive_sync` 表属性，见 `sql/06-hive-sync/01-hive-sync-options.sql`。
+方式二：Hive-backed Paimon Catalog，把表注册进 Hive metastore：
 
 ```sql
 CREATE CATALOG paimon_hive WITH (
   'type'      = 'paimon',
   'metastore' = 'hive',
-  'uri'       = 'thrift://bigdata-live01-01:9083',
-  'warehouse' = 'hdfs://bigdata-live01-01:9000/warehouse/paimon_hive'
+  'uri'       = 'thrift://<host>:9083',
+  'warehouse' = 'file:///opt/paimon/warehouse'
 );
 ```
 
-依赖：
-- Hive 侧：把 `paimon-hive-connector-3.1-0.8.0.jar` + `paimon-hive-catalog-0.8.0.jar` 放入 `$HIVE_HOME/auxlib/`
-- Flink 侧 lib：`flink-sql-connector-hive-2.3.9_2.12-1.17.2.jar`（提供 HiveConf 等）
-
-验证（Hive 直接读 Paimon 表）：
-```sql
-hive> SELECT * FROM dws_city_traffic;
-上海  20260920  3  2  25.17  2
-北京  20260920  1  1  62.3   1
-```
+依赖：Hive 侧 `paimon-hive-connector-3.1-0.8.0.jar` + `paimon-hive-catalog-0.8.0.jar` 放 `$HIVE_HOME/auxlib/`；
+Flink 侧 `flink-sql-connector-hive-2.3.9_2.12-1.17.2.jar`。这部分只在原虚机环境验证过，未在 compose 中复现。
 
 ---
 
-## 十一、简历写法（模板）
+## 十一、CI
 
-```
-项目：出租车 GPS 实时数仓（流批一体）
-技术栈：Flink 1.17 + Flink CDC + Apache Paimon + MySQL + WebSocket
-职责/亮点：
-• 基于 Flink CDC 实时捕获 MySQL binlog，构建 ODS→DIM→DWM→DWS→ADS 分层数仓
-• 采用 Apache Paimon 作为流批一体湖仓，落地 ODS 明细与 DIM 维度
-• 事实流与维表通过 PROCTIME lookup join 实时关联，流式聚合生成城市级交通指标
-• 聚合结果持续 UPSERT 到 MySQL，经 WebSocket 推送前端实时大屏，端到端延迟 ~10s
-• 独立完成环境搭建、组件版本选型、链路排障（HDFS 副本 / Flink 并行度 / 湖表提交等）
-```
+每次 push / PR 跑 4 个 job（`.github/workflows/ci.yml`）：仓库结构检查、`shellcheck -S error`、
+`py_compile` + `pyflakes`、敏感信息扫描。CI 不跑 Flink 作业（需要 Docker 与数 GB 镜像）。
 
 ---
 
-## 十二、CI 与代码质量
+## 十二、凭据说明
 
-每次 push / PR 自动跑 4 个 job（配置见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：
-
-| Job | 做什么 |
-|-----|--------|
-| **仓库结构检查** | 关键文件（README / LICENSE / 大屏 / 实施计划）是否齐全；`sql/00-setup`~`sql/06-hive-sync` 七层目录是否存在、每层是否有 SQL、编号层级是否完整 |
-| **Shell 脚本检查** | `shellcheck -S error` 检查 `scripts/*.sh` |
-| **Python 脚本检查** | `py_compile` + `pyflakes` 检查 `scripts/*.py` |
-| **敏感信息扫描** | 扫 GitHub PAT / OpenAI / AWS / Slack / Google / 私钥等**真实凭据特征**，并阻止提交 `*.env` `*.pem` `*.key` 等敏感文件 |
-
-> 关于密码：仓库里的 MySQL 实验账号密码是**故意保留**的 —— 它们只用于 Host-Only 网络（`192.168.56.0/24`）中的
-> VirtualBox 虚拟机，外网不可达，且已在 `docs/implementation-plan.md` 里作为环境搭建说明公开。
-> 因此 CI 的密钥扫描只针对"真实可用的凭据"，不做无差别的 `password` 字段匹配。
-
----
-
-## 十三、凭据说明
-
-仓库**不保存任何真实凭据**：
-
-- `sql/**/*.sql` 与 `docs/*.md` 里的 `CDC_PASSWORD` / `HIVE_PASSWORD` / `SQOOP_PASSWORD`
-  都是**占位符**。本地实验要用时一行命令替换：
-
-  ```bash
-  find sql -name '*.sql' -exec sed -i "s/CDC_PASSWORD/<你的密码>/g" {} +
-  ```
-
-- `scripts/ads_ws.py` 已改为从环境变量读取，不需要替换：
-
-  ```bash
-  MYSQL_PASSWORD='你的密码' python3 scripts/ads_ws.py
-  # 支持 MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE
-  ```
-
-- CI 的「敏感信息扫描」job 会持续拦截真实凭据（GitHub PAT / OpenAI / AWS / Slack / Google / 私钥）
-  以及 `*.env`、`*.pem`、`*.key` 之类的文件被误提交。
-
----
-
-> 附：详细实施计划与逐阶段进展见同目录 `L47-L62-实时数仓项目实施计划.md`。
+compose 里的 `root_pw` / `cdc_pw` 是本地演示固定值，服务只监听 `127.0.0.1`，不对外；
+`ads_ws.py` 从环境变量读连接信息，默认值仅为本地使用。仓库不保存任何真实可用的外部凭据。

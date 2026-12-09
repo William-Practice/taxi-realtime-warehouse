@@ -31,8 +31,8 @@
   </div>
 
   <table>
-    <thead><tr><th>城市</th><th>日期</th><th>GPS点数</th><th>车辆数</th><th>平均车速</th><th>载客次数</th><th>更新时间</th></tr></thead>
-    <tbody id="tb"><tr><td colspan="7">等待数据…</td></tr></tbody>
+    <thead><tr><th>城市</th><th>窗口起点</th><th>GPS点数</th><th>车辆数</th><th>平均车速</th><th>载客次数</th><th>超速次数</th><th>更新时间</th></tr></thead>
+    <tbody id="tb"><tr><td colspan="8">等待数据…</td></tr></tbody>
   </table>
 
 <script>
@@ -55,7 +55,7 @@ function connect(){
       gps += +r.gps_points||0; car += +r.taxi_cnt||0; load += +r.load_cnt||0;
       spd += +r.avg_speed||0; n++;
       tb.insertAdjacentHTML("beforeend",
-        `<tr><td>${r.city_name}</td><td>${r.dt}</td><td>${r.gps_points}</td><td>${r.taxi_cnt}</td><td>${(+r.avg_speed).toFixed(2)}</td><td>${r.load_cnt}</td><td>${r.update_time||""}</td></tr>`);
+        `<tr><td>${r.city_name}</td><td>${r.window_start}</td><td>${r.gps_points}</td><td>${r.taxi_cnt}</td><td>${(+r.avg_speed).toFixed(2)}</td><td>${r.load_cnt}</td><td>${r.band_overspeed}</td><td>${r.update_time||""}</td></tr>`);
     });
     document.getElementById("c_gps").textContent = gps;
     document.getElementById("c_car").textContent = car;

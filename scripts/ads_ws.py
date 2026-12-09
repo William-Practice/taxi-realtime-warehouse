@@ -25,9 +25,14 @@ def fetch():
     try:
         with conn.cursor(pymysql.cursors.DictCursor) as cur:
             cur.execute(
-                "SELECT city_name, dt, gps_points, taxi_cnt, avg_speed, load_cnt,"
-                " DATE_FORMAT(update_time,'%H:%i:%s') AS update_time"
-                " FROM ads_city_realtime ORDER BY city_name")
+                "SELECT city_name,"
+                " DATE_FORMAT(window_start,'%H:%i:%s') AS window_start,"
+                " gps_points, taxi_cnt, avg_speed, load_cnt,"
+                " band_idle, band_slow, band_normal, band_overspeed,"
+                " DATE_FORMAT(updated_at,'%H:%i:%s') AS update_time"
+                " FROM ads_city_realtime"
+                " WHERE window_start = (SELECT MAX(window_start) FROM ads_city_realtime)"
+                " ORDER BY city_name")
             return cur.fetchall()
     finally:
         conn.close()

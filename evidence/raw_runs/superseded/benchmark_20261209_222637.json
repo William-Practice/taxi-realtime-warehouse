@@ -1,0 +1,97 @@
+{
+  "started_at": "2026-12-09T14:23:27.671332+00:00",
+  "target_tps": 200,
+  "duration_s": 180,
+  "generator": {
+    "rows": 36000,
+    "duration_s": 180.0,
+    "achieved_tps": 200.0,
+    "target_tps": 200,
+    "taxis": 60,
+    "probe_rows_expected": 360
+  },
+  "rows_inserted": 36000,
+  "probe_rows": 0,
+  "ads_rows": 24,
+  "ingest_latency_ms": {
+    "n": 0
+  },
+  "event_lag_ms": {
+    "n": 0
+  },
+  "freshness_ms": {
+    "n": 179,
+    "p50": -29324.31,
+    "p95": -3196.22,
+    "p99": -299.25,
+    "max": -193.66,
+    "mean": -29733.55
+  },
+  "emit_latency_ms": {
+    "n": 179,
+    "p50": -29444.0,
+    "p95": -3294.0,
+    "p99": -508.0,
+    "max": -288.0,
+    "mean": -29868.01
+  },
+  "checkpoints": {
+    "ods_taxi_gps_to_paimon": {
+      "jid": "3ffb0e0f1e6e09e1489aef8ba6047061",
+      "state": "RUNNING",
+      "checkpoint_id": 21,
+      "duration_ms": 14,
+      "state_size_bytes": 7805,
+      "completed_count": 10
+    },
+    "dim_city_to_paimon": {
+      "jid": "fff1c824dca86b6b25d38fc3e57c3e60",
+      "state": "RUNNING",
+      "checkpoint_id": 22,
+      "duration_ms": 5,
+      "state_size_bytes": 2892,
+      "completed_count": 10
+    },
+    "ads_city_window_1m": {
+      "jid": "179c5146cd16ef254609cf32b21ea68b",
+      "state": "RUNNING",
+      "checkpoint_id": 20,
+      "duration_ms": 5,
+      "state_size_bytes": 103692,
+      "completed_count": 10
+    }
+  },
+  "paimon_files": {
+    "total_files": 38,
+    "total_mb": 1.36,
+    "tables": {
+      "ods.db/ods_taxi_gps": {
+        "files": 38,
+        "bytes": 1.36,
+        "avg_kb": 36.8
+      }
+    }
+  },
+  "freshness_samples_head": [
+    [
+      "2026-12-09T14:23:28.673380",
+      -31326.6
+    ],
+    [
+      "2026-12-09T14:23:29.674577",
+      -30325.4
+    ],
+    [
+      "2026-12-09T14:23:30.675695",
+      -29324.3
+    ],
+    [
+      "2026-12-09T14:23:31.676539",
+      -28323.5
+    ],
+    [
+      "2026-12-09T14:23:32.677266",
+      -27322.7
+    ]
+  ]
+}
