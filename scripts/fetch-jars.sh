@@ -45,4 +45,12 @@ fetch org/apache/flink/flink-metrics-core/1.17.2/flink-metrics-core-1.17.2.jar u
 fetch org/junit/platform/junit-platform-console-standalone/1.10.2/junit-platform-console-standalone-1.10.2.jar udf/.lib
 
 echo '--- sha256 ---'
-sha256sum lib/*.jar udf/.lib/*.jar | tee lib/SHA256SUMS.txt
+shopt -s nullglob
+lib_jars=(lib/*.jar)
+udf_jars=(udf/.lib/*.jar)
+if [ ${#lib_jars[@]} -gt 0 ]; then
+  sha256sum "${lib_jars[@]}" | tee lib/SHA256SUMS.txt
+fi
+if [ ${#udf_jars[@]} -gt 0 ]; then
+  sha256sum "${udf_jars[@]}" | tee udf/.lib/SHA256SUMS.txt
+fi
