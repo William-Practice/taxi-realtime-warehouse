@@ -115,7 +115,7 @@ MySQL traffic.taxi_gps_detail (binlog ROW)
 2. **窗口语义**：`TUMBLE(TABLE dwd_taxi_gps, DESCRIPTOR(gps_time_key), INTERVAL '1' MINUTE)`，
    `WATERMARK ... - INTERVAL '5' SECOND`；`table.exec.state.ttl=2h` 兜底。
 3. **维表 lookup**：DWD 层 `LEFT JOIN paimon.dim.dim_pub_city_info FOR SYSTEM_TIME AS OF o.proc_time`。
-4. **UDF**：`com.wuruiyang.taxi.udf.SpeedBandFunction`（Java 11 编译），null/NaN/超范围都返回标记值，不中断作业。
+4. **UDF**：`io.github.williampractice.taxi.udf.SpeedBandFunction`（Java 11 编译），null/NaN/超范围都返回标记值，不中断作业。
 5. **延迟探针**：每 100 行标 1 行，写 `ads_latency_probe`（生成时刻、事件时刻、Flink 处理时刻），
    用 `flink_ts - client_ms` 算 ingest 延迟。
 6. **ADS 与大屏**：JDBC sink 主键 `(city_name, window_start)`；`ads_ws.py` 只取最新窗口，前端按城市渲染。

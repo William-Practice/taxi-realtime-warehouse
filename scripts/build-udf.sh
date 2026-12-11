@@ -27,7 +27,7 @@ javac --release 11 -encoding UTF-8 -cp "$TC:$JUNIT:$OUT/classes" -d "$OUT/test-c
 echo '>> junit'
 java -jar "$JUNIT" execute \
   --class-path "$TC:$CORE:$OUT/classes:$OUT/test-classes" \
-  --select-package com.wuruiyang.taxi.udf \
+  --select-package io.github.williampractice.taxi.udf \
   --details=tree --disable-ansi-colors
 
 echo '>> done: udf/build/taxi-udf.jar'

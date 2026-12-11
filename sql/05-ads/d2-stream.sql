@@ -17,7 +17,7 @@ SET 'table.exec.state.ttl' = '2 h';
 SET 'pipeline.name' = 'ads_city_window_1m';
 SET 'parallelism.default' = '2';
 
-CREATE FUNCTION speed_band AS 'com.wuruiyang.taxi.udf.SpeedBandFunction';
+CREATE FUNCTION speed_band AS 'io.github.williampractice.taxi.udf.SpeedBandFunction';
 
 -- 源：DWD 宽表（Paimon 追加表，streaming 读）
 CREATE TEMPORARY TABLE dwd_taxi_gps (
